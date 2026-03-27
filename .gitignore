@@ -1,0 +1,9 @@
+node_modules/
+output/
+data/
+input/
+
+# Real configs contain personal bank/vendor info — use *.example.json as templates
+config/banks.json
+config/categories.json
+config/settings.json

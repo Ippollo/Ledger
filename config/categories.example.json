@@ -1,0 +1,64 @@
+{
+  "keywords": {
+    "groceries": [
+      "superstore", "loblaws", "no frills", "walmart", "costco", "safeway",
+      "sobeys", "save-on", "co-op", "whole foods", "freshco", "metro",
+      "grocery", "farm boy", "food basics", "t&t", "h mart"
+    ],
+    "dining": [
+      "restaurant", "mcdonald", "tim horton", "starbucks", "subway",
+      "pizza", "sushi", "uber eats", "doordash", "skip the dishes",
+      "a&w", "wendy", "burger", "cafe", "coffee", "pub", "bar & grill"
+    ],
+    "gas": [
+      "petro", "shell", "esso", "husky", "co-op gas", "pioneer",
+      "canadian tire gas", "fuel", "gas bar", "chevron"
+    ],
+    "utilities": [
+      "hydro", "water", "electric", "internet", "power", "energy",
+      "telecom", "rogers", "bell", "telus", "shaw"
+    ],
+    "subscriptions": [
+      "netflix", "spotify", "amazon prime", "disney", "apple",
+      "youtube", "adobe", "microsoft", "github", "notion",
+      "google one"
+    ],
+    "transportation": [
+      "uber", "lyft", "transit", "parking", "impark", "cab", "car wash"
+    ],
+    "entertainment": [
+      "cineplex", "movie", "theatre", "concert", "ticket", "steam",
+      "playstation", "xbox", "nintendo", "gaming"
+    ],
+    "healthcare": [
+      "pharmacy", "shoppers drug", "london drugs", "dental", "doctor",
+      "clinic", "optometrist", "physio", "massage", "prescription"
+    ],
+    "personal": [
+      "amazon", "ebay", "best buy", "winners", "marshalls",
+      "value village", "ikea", "home depot", "canadian tire",
+      "dollarama"
+    ],
+    "insurance": [
+      "sun life", "manulife", "great-west", "canada life", "desjardins",
+      "blue cross", "intact", "aviva", "insurance"
+    ],
+    "mortgage": [
+      "mortgage"
+    ],
+    "travel": [
+      "hotel", "airbnb", "booking.com", "expedia", "flight",
+      "airline", "air canada", "westjet"
+    ],
+    "transfers": [
+      "preauth pmt", "loan payment", "credit card payment",
+      "pre-authorized payment", "visa payment",
+      "transfer out", "transfer in", "savings"
+    ],
+    "kids": [
+      "daycare", "montessori", "school", "tuition",
+      "children", "kids activity", "after school"
+    ]
+  },
+  "defaultCategory": "other"
+}

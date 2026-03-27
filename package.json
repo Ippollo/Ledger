@@ -1,0 +1,21 @@
+{
+  "name": "ledger",
+  "version": "0.1.0",
+  "description": "CSV bank imports → categorized markdown notes + HTML dashboard",
+  "main": "import.js",
+  "scripts": {
+    "import": "node import.js"
+  },
+  "type": "module",
+  "keywords": [
+    "finance",
+    "budget",
+    "obsidian"
+  ],
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "trash": "^10.1.1",
+    "xlsx": "^0.18.5"
+  }
+}

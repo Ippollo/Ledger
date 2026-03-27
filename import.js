@@ -1,0 +1,364 @@
+/**
+ * Ledger — Finance Import CLI
+ *
+ * Usage:
+ *   node import.js <file.csv> [--account <name>] [--cleanup]
+ *   node import.js --batch [--cleanup]
+ *
+ * --batch    Process all CSVs/XLSX in the vault imports/ folder
+ * --cleanup  Delete processed files after successful import
+ * --account  Override the auto-detected account name
+ */
+
+import { resolve, basename, extname } from 'path';
+import { existsSync, readdirSync } from 'fs';
+import { createRequire } from 'module';
+import { parseCSV } from './lib/parser.js';
+import { categorize } from './lib/categorizer.js';
+import {
+  writeCategoryNotes,
+  writeRollupNote,
+  updateAccountBalance,
+  extractYearMonth,
+  slugify,
+  snapshotNetWorth,
+  VAULT_FINANCE_DIR,
+} from './lib/writer.js';
+import { generateDashboard } from './lib/dashboard.js';
+import { join } from 'path';
+import trash from 'trash';
+
+const IMPORTS_DIR = join(VAULT_FINANCE_DIR, 'imports');
+
+// --- Parse CLI arguments ---
+const args = process.argv.slice(2);
+
+if (args.includes('--help') || (args.length === 0)) {
+  console.log(`
+Ledger — Finance Import
+
+Usage:
+  node import.js --batch              Import all files from 70_Finance/imports/
+  node import.js --cleanup-only       Delete all files in imports/ (run after review)
+  node import.js --balance <slug> <amount>  Update account balance manually
+  node import.js <file> [--account <name>]
+
+Options:
+  --batch         Import all CSVs/XLSX from 70_Finance/imports/
+  --cleanup-only  Delete import files without re-importing (use after review)
+  --balance       Manually set an account balance (e.g. --balance pc-financial-spending 1250.00)
+  --cleanup       Delete each file after import (NOT recommended — review first)
+  --account       Override account name (single file only)
+
+Recommended workflow:
+  1. node import.js --batch          # import without deleting
+  2. Review "other" expenses
+  3. node import.js --cleanup-only   # delete imports after review
+`);
+  process.exit(0);
+}
+
+const isBatch = args.includes('--batch');
+const doCleanup = args.includes('--cleanup');
+const cleanupOnly = args.includes('--cleanup-only');
+const balanceIdx = args.indexOf('--balance');
+
+// --- Balance update mode ---
+if (balanceIdx !== -1) {
+  const accountSlug = args[balanceIdx + 1];
+  const amount = parseFloat(args[balanceIdx + 2]);
+  if (!accountSlug || isNaN(amount)) {
+    console.error('❌ Usage: node import.js --balance <account-slug> <amount>');
+    console.error('   Example: node import.js --balance pc-financial-spending 1250.00');
+    process.exit(1);
+  }
+  const today = new Date().toISOString().split('T')[0];
+  const updated = updateAccountBalance(accountSlug, amount, today);
+  if (updated) {
+    console.log(`💰 Updated ${accountSlug}: $${amount.toFixed(2)} (as of ${today})`);
+    generateDashboard();
+    console.log('📊 Dashboard regenerated.');
+    const snap = snapshotNetWorth();
+    console.log(`📸 Net worth snapshot: $${snap.netWorth.toLocaleString('en-CA', { minimumFractionDigits: 2 })}`);
+  } else {
+    console.error(`❌ Account not found: ${accountSlug}`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
+// --- Cleanup-only mode ---
+if (cleanupOnly) {
+  if (!existsSync(IMPORTS_DIR)) {
+    console.log('📭 No imports folder found.');
+    process.exit(0);
+  }
+  const files = readdirSync(IMPORTS_DIR).filter(f => !f.startsWith('.'));
+  if (files.length === 0) {
+    console.log('📭 No files to clean up.');
+    process.exit(0);
+  }
+  for (const f of files) {
+    await trash(join(IMPORTS_DIR, f));
+    console.log(`🗑️  Recycled: ${f}`);
+  }
+  console.log(`\n✅ Moved ${files.length} file(s) to Recycle Bin.`);
+  process.exit(0);
+}
+const accountIdx = args.indexOf('--account');
+const accountOverride = accountIdx !== -1 ? args[accountIdx + 1] : null;
+
+// --- Investment XLSX handler (config-driven) ---
+
+function processInvestmentXlsx(filePath) {
+  const require = createRequire(import.meta.url);
+  const XLSX = require('xlsx');
+  const { readFileSync } = require('fs');
+  const wb = XLSX.readFile(filePath);
+
+  // Load bank configs that have xlsxConfig
+  const configPath = resolve('config', 'banks.json');
+  const banks = JSON.parse(readFileSync(configPath, 'utf-8'));
+  const xlsxBanks = Object.entries(banks)
+    .filter(([, bank]) => bank.xlsxConfig)
+    .map(([key, bank]) => ({ key, ...bank }));
+
+  // Find matching bank config by checking for expected sheet names
+  let matched = null;
+  for (const bank of xlsxBanks) {
+    if (wb.Sheets[bank.xlsxConfig.sheetName]) {
+      matched = bank;
+      break;
+    }
+  }
+
+  if (!matched) {
+    const expectedSheets = xlsxBanks.map(b => b.xlsxConfig.sheetName).join(', ');
+    throw new Error(`No matching sheet found in XLSX. Expected one of: ${expectedSheets}`);
+  }
+
+  const { sheetName, balanceColumn, accountTypeColumn, accountMap } = matched.xlsxConfig;
+  const ws = wb.Sheets[sheetName];
+  const rows = XLSX.utils.sheet_to_json(ws);
+
+  console.log(`✅ Detected: ${matched.name} Investment Summary`);
+  console.log(`   ${rows.length} account(s) found\n`);
+
+  const today = new Date().toISOString().split('T')[0];
+
+  for (const row of rows) {
+    const accountType = row[accountTypeColumn] || '';
+    const totalEquity = row[balanceColumn] || 0;
+    const slug = accountMap[accountType];
+
+    if (!slug) {
+      console.log(`   ⚠️  Unknown account type: ${accountType} — skipped`);
+      continue;
+    }
+
+    const updated = updateAccountBalance(slug, totalEquity, today);
+    if (updated) {
+      console.log(`   💰 ${slug}: $${totalEquity.toFixed(2)}`);
+    } else {
+      console.log(`   ⏩ ${slug}: no account note found`);
+    }
+  }
+}
+
+// --- Counters ---
+let successCount = 0;
+let errorCount = 0;
+const allOtherDescriptions = new Map(); // account -> Set of descriptions
+
+// --- Determine files to process ---
+let filesToProcess = [];
+
+if (isBatch) {
+  if (!existsSync(IMPORTS_DIR)) {
+    console.error('❌ Imports folder not found:', IMPORTS_DIR);
+    process.exit(1);
+  }
+  const allFiles = readdirSync(IMPORTS_DIR)
+    .filter(f => f.endsWith('.csv') || f.endsWith('.xlsx'))
+    .map(f => join(IMPORTS_DIR, f));
+
+  if (allFiles.length === 0) {
+    console.log('📭 No import files found in imports folder. Nothing to do.');
+    process.exit(0);
+  }
+
+  // Split into CSV and XLSX
+  filesToProcess = allFiles.filter(f => f.endsWith('.csv'));
+  const xlsxFiles = allFiles.filter(f => f.endsWith('.xlsx'));
+
+  const totalCount = allFiles.length;
+  console.log(`\n📦 Batch mode: ${totalCount} file(s) found (${filesToProcess.length} CSV, ${xlsxFiles.length} XLSX)\n`);
+
+  // Process investment XLSX files first
+  for (const xlsxPath of xlsxFiles) {
+    try {
+      console.log(`\n${'─'.repeat(50)}`);
+      console.log(`📂 Importing: ${basename(xlsxPath)}\n`);
+      processInvestmentXlsx(xlsxPath);
+      if (doCleanup) {
+        unlinkSync(xlsxPath);
+        console.log(`🗑️  Deleted: ${basename(xlsxPath)}`);
+      }
+      successCount++;
+    } catch (err) {
+      console.error(`\n❌ Failed: ${basename(xlsxPath)} — ${err.message}`);
+      errorCount++;
+    }
+  }
+} else {
+  const csvArg = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--account');
+  if (!csvArg) {
+    console.error('❌ No CSV file specified. Use --batch or provide a file path.');
+    process.exit(1);
+  }
+  const csvPath = resolve(csvArg);
+  if (!existsSync(csvPath)) {
+    console.error(`❌ File not found: ${csvPath}`);
+    process.exit(1);
+  }
+  filesToProcess = [csvPath];
+}
+
+// --- Process each CSV file ---
+
+for (const csvPath of filesToProcess) {
+  try {
+    console.log(`\n${'─'.repeat(50)}`);
+    console.log(`📂 Importing: ${basename(csvPath)}\n`);
+
+    const result = parseCSV(csvPath);
+    console.log(`✅ Detected: ${result.bankName} (${result.bankKey})`);
+    console.log(`   ${result.transactions.length} transactions found`);
+
+    if (result.isInvestment) {
+      console.log(`\n💰 Investment account — CSV shows activity only. Use XLSX import for balance snapshots.\n`);
+    } else {
+      // Determine account name: CLI override > config default > generic
+      const accountName = accountOverride || result.defaultAccount || `${result.bankName} Account`;
+      const accountSlug = slugify(accountName);
+      console.log(`   Account: ${accountName}`);
+
+      // Group transactions by month
+      const byMonth = new Map();
+      for (const tx of result.transactions) {
+        const ym = extractYearMonth(tx.date);
+        if (!byMonth.has(ym)) byMonth.set(ym, []);
+        byMonth.get(ym).push(tx);
+      }
+
+      // Process each month
+      for (const [yearMonth, transactions] of byMonth) {
+        console.log(`\n📅 Processing: ${yearMonth}`);
+
+        const categorized = {};
+        let income = 0;
+        let expenses = 0;
+
+        for (const tx of transactions) {
+          const category = tx.category || categorize(tx.description);
+          const isTransfer = (category === 'transfers' || category === 'mortgage');
+
+          if (tx.amount > 0) {
+            // Count as income only if it's not a transfer (e.g., credit card payment)
+            if (!isTransfer) income += tx.amount;
+          } else {
+            // Count as expense only if it's not a transfer
+            if (!isTransfer) expenses += Math.abs(tx.amount);
+
+            // ALWAYS write category notes for negative amounts, including transfers
+            if (!categorized[category]) {
+              categorized[category] = { total: 0, count: 0, descriptions: [] };
+            }
+            categorized[category].total += Math.abs(tx.amount);
+            categorized[category].count += 1;
+            // Track descriptions for 'other' review
+            if (category === 'other') {
+              const desc = tx.description.trim();
+              if (!categorized[category].descriptions.includes(desc)) {
+                categorized[category].descriptions.push(desc);
+              }
+              // Also collect globally
+              if (!allOtherDescriptions.has(accountName)) {
+                allOtherDescriptions.set(accountName, new Set());
+              }
+              allOtherDescriptions.get(accountName).add(desc);
+            }
+          }
+        }
+
+        // Write category notes
+        const catResult = writeCategoryNotes(yearMonth, accountName, categorized);
+        for (const file of catResult.written) {
+          console.log(`   ✅ Written: ${file}`);
+        }
+        for (const msg of catResult.skipped) {
+          console.log(`   ⏩ ${msg}`);
+        }
+
+        // Write rollup note
+        const closingBalance = transactions[transactions.length - 1]?.balance ?? null;
+        const rollupResult = writeRollupNote(yearMonth, accountName, income, expenses, closingBalance);
+        if (rollupResult.written) {
+          console.log(`   ✅ Rollup: ${rollupResult.written}`);
+        }
+        if (rollupResult.skipped) {
+          console.log(`   ⏩ ${rollupResult.skipped}`);
+        }
+      }
+
+      // Update account balance
+      if (result.closingBalance !== null) {
+        const lastDate = result.latestDate || (result.transactions.length > 0 ? result.transactions[0].date : '');
+        const updated = updateAccountBalance(accountSlug, result.closingBalance, lastDate);
+        if (updated) {
+          console.log(`\n💰 Updated ${accountSlug} balance: $${result.closingBalance.toFixed(2)} (as of ${lastDate})`);
+        }
+      }
+    }
+
+    // Cleanup if requested
+    if (doCleanup) {
+      unlinkSync(csvPath);
+      console.log(`🗑️  Deleted: ${basename(csvPath)}`);
+    }
+
+    successCount++;
+
+  } catch (err) {
+    console.error(`\n❌ Failed: ${basename(csvPath)} — ${err.message}`);
+    errorCount++;
+  }
+}
+
+// --- Regenerate dashboard ---
+console.log(`\n${'─'.repeat(50)}`);
+console.log('📊 Regenerating dashboard...');
+generateDashboard();
+console.log('✅ Dashboard written to: output/dashboard.html');
+
+// --- Snapshot net worth ---
+const snap = snapshotNetWorth();
+console.log(`📸 Net worth snapshot: $${snap.netWorth.toLocaleString('en-CA', { minimumFractionDigits: 2 })}`);
+
+// --- "Other" review summary ---
+if (allOtherDescriptions.size > 0) {
+  console.log(`\n${'─'.repeat(50)}`);
+  console.log('⚠️  UNCATEGORIZED "OTHER" EXPENSES — Review needed:\n');
+  for (const [account, descriptions] of allOtherDescriptions) {
+    console.log(`  📋 ${account}:`);
+    for (const desc of descriptions) {
+      console.log(`     • ${desc}`);
+    }
+  }
+  console.log(`\n   → Add keywords to config/categories.json to categorize these.`);
+}
+
+// --- Summary ---
+console.log(`\n🎉 Import complete! ${successCount} succeeded, ${errorCount} failed.\n`);
+if (errorCount > 0) process.exit(1);
+

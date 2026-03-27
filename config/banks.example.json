@@ -1,0 +1,98 @@
+{
+  "national-bank": {
+    "name": "National Bank",
+    "detect": {
+      "headers": ["Date", "Description", "Withdrawals", "Deposits", "Balance"]
+    },
+    "mapping": {
+      "date": "Date",
+      "description": "Description",
+      "withdrawal": "Withdrawals",
+      "deposit": "Deposits",
+      "balance": "Balance"
+    },
+    "dateFormat": "MM/DD/YYYY",
+    "accountTypes": ["checking", "savings"]
+  },
+  "credit-card-provider": {
+    "name": "Credit Card Provider",
+    "detect": {
+      "headers": ["Filter", "Date", "Description", "Sub-description", "Status", "Type of Transaction", "Amount"]
+    },
+    "mapping": {
+      "date": "Date",
+      "description": "Description",
+      "amount": "Amount"
+    },
+    "dateFormat": "YYYY-MM-DD",
+    "signConvention": "credit-card",
+    "skipEmptyDate": true,
+    "accountTypes": ["credit"],
+    "defaultAccount": "Main Credit Card"
+  },
+  "local-credit-union": {
+    "name": "Local Credit Union",
+    "detect": {
+      "headers": ["Date", "Description", "Debit", "Credit", "Balance"]
+    },
+    "mapping": {
+      "date": "Date",
+      "description": "Description",
+      "debit": "Debit",
+      "credit": "Credit",
+      "balance": "Balance"
+    },
+    "dateFormat": "YYYY-MM-DD",
+    "accountTypes": ["checking", "savings"],
+    "defaultAccount": "Credit Union Checking"
+  },
+  "mortgage-provider": {
+    "name": "Mortgage Provider",
+    "detect": {
+      "headers": ["FullAccount", "Date", "Description", "ChequeNumber", "DebitAmount", "CreditAmount", "Balance"]
+    },
+    "mapping": {
+      "date": "Date",
+      "description": "Description",
+      "debit": "DebitAmount",
+      "credit": "CreditAmount",
+      "balance": "Balance"
+    },
+    "dateFormat": "MM/DD/YYYY",
+    "skipEmptyDate": true,
+    "currencySymbol": true,
+    "accountTypes": ["loan"],
+    "defaultAccount": "Home Mortgage"
+  },
+  "investment-broker": {
+    "name": "Investment Broker",
+    "detect": {
+      "headers": ["Transaction Date", "Settlement Date", "Action", "Symbol", "Description", "Quantity", "Price", "Net Amount", "Currency", "Account Type"]
+    },
+    "mapping": {
+      "date": "Transaction Date",
+      "settlementDate": "Settlement Date",
+      "action": "Action",
+      "symbol": "Symbol",
+      "description": "Description",
+      "quantity": "Quantity",
+      "price": "Price",
+      "amount": "Net Amount",
+      "currency": "Currency",
+      "accountType": "Account Type"
+    },
+    "dateFormat": "YYYY-MM-DD",
+    "accountTypes": ["investment"],
+    "isInvestment": true,
+    "xlsxConfig": {
+      "sheetName": "Balances",
+      "balanceColumn": "Total Equity in CAD Combined",
+      "accountTypeColumn": "Account Type",
+      "accountMap": {
+        "Individual Account": "investment-individual",
+        "Retirement Account": "investment-retirement",
+        "Tax-Free Account": "investment-tax-free"
+      }
+    }
+  }
+}
