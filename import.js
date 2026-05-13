@@ -38,21 +38,24 @@ if (args.includes('--help') || (args.length === 0)) {
 Ledger — Finance Import
 
 Usage:
-  node import.js --batch              Import all files from 70_Finance/imports/
+  node import.js --batch              Import all files from 50_Finance/imports/
   node import.js --cleanup-only       Delete all files in imports/ (run after review)
+  node import.js --uncategorized-only List uncategorized vendor names only (no amounts)
   node import.js --balance <slug> <amount>  Update account balance manually
   node import.js <file> [--account <name>]
 
 Options:
-  --batch         Import all CSVs/XLSX from 70_Finance/imports/
-  --cleanup-only  Delete import files without re-importing (use after review)
-  --balance       Manually set an account balance (e.g. --balance pc-financial-spending 1250.00)
-  --cleanup       Delete each file after import (NOT recommended — review first)
-  --account       Override account name (single file only)
+  --batch               Import all CSVs/XLSX from 50_Finance/imports/
+  --cleanup-only        Delete import files without re-importing (use after review)
+  --uncategorized-only  Scan imports and list only uncategorized vendor descriptions
+                        (privacy-safe — no dollar amounts or balances shown)
+  --balance             Manually set an account balance (e.g. --balance pc-financial-spending 1250.00)
+  --cleanup             Delete each file after import (NOT recommended — review first)
+  --account             Override account name (single file only)
 
 Recommended workflow:
   1. node import.js --batch          # import without deleting
-  2. Review "other" expenses
+  2. node import.js --uncategorized-only  # review uncategorized vendors
   3. node import.js --cleanup-only   # delete imports after review
 `);
   process.exit(0);
@@ -61,7 +64,56 @@ Recommended workflow:
 const isBatch = args.includes('--batch');
 const doCleanup = args.includes('--cleanup');
 const cleanupOnly = args.includes('--cleanup-only');
+const uncategorizedOnly = args.includes('--uncategorized-only');
 const balanceIdx = args.indexOf('--balance');
+
+// --- Uncategorized-only mode (privacy-safe for AI review) ---
+if (uncategorizedOnly) {
+  if (!existsSync(IMPORTS_DIR)) {
+    console.log('📭 No imports folder found.');
+    process.exit(0);
+  }
+  const csvFiles = readdirSync(IMPORTS_DIR)
+    .filter(f => f.endsWith('.csv'))
+    .map(f => join(IMPORTS_DIR, f));
+
+  if (csvFiles.length === 0) {
+    console.log('📭 No CSV files to scan.');
+    process.exit(0);
+  }
+
+  const uncategorized = new Map(); // bankName -> Set of descriptions
+  for (const csvPath of csvFiles) {
+    try {
+      const result = parseCSV(csvPath);
+      for (const tx of result.transactions) {
+        const category = tx.category || categorize(tx.description);
+        if (category === 'other') {
+          const key = result.bankName;
+          if (!uncategorized.has(key)) uncategorized.set(key, new Set());
+          uncategorized.get(key).add(tx.description.trim());
+        }
+      }
+    } catch (err) {
+      console.error(`⚠️  Could not scan ${basename(csvPath)}: ${err.message}`);
+    }
+  }
+
+  if (uncategorized.size === 0) {
+    console.log('✅ No uncategorized transactions found. All vendors are mapped.');
+  } else {
+    console.log('⚠️  UNCATEGORIZED VENDOR DESCRIPTIONS — needs keyword mapping:\n');
+    for (const [bank, descriptions] of uncategorized) {
+      console.log(`  📋 ${bank}:`);
+      for (const desc of descriptions) {
+        console.log(`     • ${desc}`);
+      }
+      console.log('');
+    }
+    console.log('→ Add keywords to config/categories.json to categorize these.');
+  }
+  process.exit(0);
+}
 
 // --- Balance update mode ---
 if (balanceIdx !== -1) {
