@@ -6,14 +6,15 @@
  *   node import.js --batch [--cleanup]
  *
  * --batch    Process all CSVs/XLSX in the vault imports/ folder
- * --cleanup  Delete processed files after successful import
+ * --cleanup  Move processed files to the Recycle Bin after import
  * --account  Override the auto-detected account name
  */
 
-import { resolve, basename, extname } from 'path';
-import { existsSync, readdirSync } from 'fs';
-import { createRequire } from 'module';
+import { resolve, basename, extname, dirname } from 'path';
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
 import { parseCSV } from './lib/parser.js';
+import { readWorkbook } from './lib/xlsx-reader.js';
 import { categorize } from './lib/categorizer.js';
 import {
   writeCategoryNotes,
@@ -50,7 +51,7 @@ Options:
   --uncategorized-only  Scan imports and list only uncategorized vendor descriptions
                         (privacy-safe — no dollar amounts or balances shown)
   --balance             Manually set an account balance (e.g. --balance pc-financial-spending 1250.00)
-  --cleanup             Delete each file after import (NOT recommended — review first)
+  --cleanup             Move each file to the Recycle Bin after import (review first)
   --account             Override account name (single file only)
 
 Recommended workflow:
@@ -163,13 +164,11 @@ const accountOverride = accountIdx !== -1 ? args[accountIdx + 1] : null;
 // --- Investment XLSX handler (config-driven) ---
 
 function processInvestmentXlsx(filePath) {
-  const require = createRequire(import.meta.url);
-  const XLSX = require('xlsx');
-  const { readFileSync } = require('fs');
-  const wb = XLSX.readFile(filePath);
+  const wb = readWorkbook(filePath);
 
-  // Load bank configs that have xlsxConfig
-  const configPath = resolve('config', 'banks.json');
+  // Load bank configs that have xlsxConfig. Resolved against this file's location,
+  // not the working directory, so the importer works from any cwd.
+  const configPath = resolve(dirname(fileURLToPath(import.meta.url)), 'config', 'banks.json');
   const banks = JSON.parse(readFileSync(configPath, 'utf-8'));
   const xlsxBanks = Object.entries(banks)
     .filter(([, bank]) => bank.xlsxConfig)
@@ -178,7 +177,7 @@ function processInvestmentXlsx(filePath) {
   // Find matching bank config by checking for expected sheet names
   let matched = null;
   for (const bank of xlsxBanks) {
-    if (wb.Sheets[bank.xlsxConfig.sheetName]) {
+    if (wb[bank.xlsxConfig.sheetName]) {
       matched = bank;
       break;
     }
@@ -190,8 +189,7 @@ function processInvestmentXlsx(filePath) {
   }
 
   const { sheetName, balanceColumn, accountTypeColumn, accountMap } = matched.xlsxConfig;
-  const ws = wb.Sheets[sheetName];
-  const rows = XLSX.utils.sheet_to_json(ws);
+  const rows = wb[sheetName];
 
   console.log(`✅ Detected: ${matched.name} Investment Summary`);
   console.log(`   ${rows.length} account(s) found\n`);
@@ -199,14 +197,20 @@ function processInvestmentXlsx(filePath) {
   const today = new Date().toISOString().split('T')[0];
 
   for (const row of rows) {
-    const accountType = row[accountTypeColumn] || '';
-    const totalEquity = row[balanceColumn] || 0;
-    const slug = accountMap[accountType];
+    const accountType = String(row[accountTypeColumn] ?? '').trim();
+    // Spreadsheet values must not reach inherited Object keys ("constructor",
+    // "__proto__"), so only own properties of the config map count as a match.
+    const slug = Object.hasOwn(accountMap, accountType) ? accountMap[accountType] : null;
 
     if (!slug) {
-      console.log(`   ⚠️  Unknown account type: ${accountType} — skipped`);
+      console.log(`   ⚠️  Unknown account type: ${accountType || '(blank)'} — skipped`);
       continue;
     }
+
+    // Cells formatted as text ("$45,230.18") arrive as strings — normalize before use.
+    const totalEquity = typeof row[balanceColumn] === 'number'
+      ? row[balanceColumn]
+      : parseFloat(String(row[balanceColumn] ?? '').replace(/[,$\s]/g, '')) || 0;
 
     const updated = updateAccountBalance(slug, totalEquity, today);
     if (updated) {
@@ -253,8 +257,8 @@ if (isBatch) {
       console.log(`📂 Importing: ${basename(xlsxPath)}\n`);
       processInvestmentXlsx(xlsxPath);
       if (doCleanup) {
-        unlinkSync(xlsxPath);
-        console.log(`🗑️  Deleted: ${basename(xlsxPath)}`);
+        await trash(xlsxPath);
+        console.log(`🗑️  Recycled: ${basename(xlsxPath)}`);
       }
       successCount++;
     } catch (err) {
@@ -375,8 +379,8 @@ for (const csvPath of filesToProcess) {
 
     // Cleanup if requested
     if (doCleanup) {
-      unlinkSync(csvPath);
-      console.log(`🗑️  Deleted: ${basename(csvPath)}`);
+      await trash(csvPath);
+      console.log(`🗑️  Recycled: ${basename(csvPath)}`);
     }
 
     successCount++;

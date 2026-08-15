@@ -14,7 +14,7 @@ The markdown notes are plain `.md` files with YAML metadata. You can read them w
 ## Quick Start
 
 ```bash
-# 1. Clone and install
+# 1. Clone and install (required — the dashboard inlines its charting library)
 npm install
 
 # 2. Copy example configs and edit them (see Setup below)
@@ -104,10 +104,11 @@ ledger/                                  (this repo)
 │   ├── banks.json                       ← your local config (gitignored)
 │   └── categories.json                  ← your local config (gitignored)
 ├── lib/parser.js                        CSV parser
+├── lib/xlsx-reader.js                   XLSX reader (dependency-free)
 ├── lib/categorizer.js                   Transaction categorizer
 ├── lib/writer.js                        Markdown note generator
 ├── lib/dashboard.js                     Dashboard HTML generator
-├── test/                                Sample CSVs for testing
+├── test/                                Sample files + tests (npm test)
 └── output/dashboard.html                Generated dashboard (gitignored)
 
 <your finance folder>/                   (path set in settings.json)
@@ -115,6 +116,33 @@ ledger/                                  (this repo)
 ├── accounts/                            Account notes with balances
 ├── imports/                             Drop CSVs here for batch import
 └── budget-targets.md                    Budget limits per category
+```
+
+## Privacy & Security
+
+Ledger is built to keep financial data on the machine that generated it.
+
+- **Nothing is sent over the network.** The importer makes no network calls, and the generated dashboard makes none either — the charting library is inlined into `dashboard.html` at generation time and the page uses system fonts, so opening it contacts no CDN, font host, or analytics service. It works fully offline.
+- **No third-party spreadsheet parser.** XLSX files are read by `lib/xlsx-reader.js`, which has no dependencies. The `xlsx` npm package was removed: its npm-published line is frozen at 0.18.5 with unpatched advisories (prototype pollution, ReDoS) and no fix available on the registry.
+- **Nothing financial is committed.** `.gitignore` covers your three `config/*.json` files (bank and vendor details), `data/` (net worth history, including every account balance), and `output/` (the dashboard). Only code and the `*.example.json` templates are tracked.
+- **Untrusted values stay inert.** Vendor names, account labels and category names are escaped for both HTML and JavaScript contexts before reaching the dashboard, and spreadsheet cells cannot reach inherited object keys.
+
+**Where your vault lives is the biggest remaining decision.** Ledger writes plaintext balances to `vaultFinanceDir`. If that path sits inside a folder synced by Obsidian Sync, iCloud, Dropbox, or OneDrive, your balances leave the machine through that service regardless of anything the code does. To keep everything local, point `vaultFinanceDir` at a directory outside any synced folder — see "Keeping Data Local" below. Full-disk encryption is worth having either way.
+
+### Keeping Data Local
+
+If you use Obsidian Sync but want the finance folder excluded:
+
+1. Move the finance folder out of the synced vault (or add it to Obsidian Sync's excluded folders).
+2. Update `vaultFinanceDir` in `config/settings.json` to the new path.
+3. Re-run `node import.js --batch` to regenerate the dashboard from the new location.
+
+Note that `output/` and `data/` live inside this repo, so keep the repo itself outside synced folders too.
+
+## Running Tests
+
+```bash
+npm test
 ```
 
 ## Error Handling

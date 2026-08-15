@@ -1,10 +1,11 @@
 {
   "name": "ledger",
   "version": "0.1.0",
-  "description": "CSV bank imports → categorized markdown notes + HTML dashboard",
+  "description": "CSV bank imports \u2192 categorized markdown notes + HTML dashboard",
   "main": "import.js",
   "scripts": {
-    "import": "node import.js"
+    "import": "node import.js",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "type": "module",
   "keywords": [
@@ -15,7 +16,7 @@
   "license": "MIT",
   "private": true,
   "dependencies": {
-    "trash": "^10.1.1",
-    "xlsx": "^0.18.5"
+    "chart.js": "^4.5.1",
+    "trash": "^10.1.1"
   }
 }
