@@ -25,7 +25,10 @@ cp config/categories.example.json config/categories.json
 # 3. Import a bank CSV
 node import.js path/to/your-export.csv --account "My Chequing"
 
-# 4. View dashboard
+# 4. Check the setup
+npm run doctor
+
+# 5. View dashboard
 open output/dashboard.html    # macOS
 start output/dashboard.html   # Windows
 ```
@@ -103,6 +106,7 @@ ledger/                                  (this repo)
 │   ├── settings.json                    ← your local config (gitignored)
 │   ├── banks.json                       ← your local config (gitignored)
 │   └── categories.json                  ← your local config (gitignored)
+├── scripts/doctor.mjs                   Setup checker (npm run doctor)
 ├── lib/parser.js                        CSV parser
 ├── lib/xlsx-reader.js                   XLSX reader (dependency-free)
 ├── lib/categorizer.js                   Transaction categorizer
@@ -138,6 +142,19 @@ If you use Obsidian Sync but want the finance folder excluded:
 3. Re-run `node import.js --batch` to regenerate the dashboard from the new location.
 
 Note that `output/` and `data/` live inside this repo, so keep the repo itself outside synced folders too.
+
+## Checking Your Setup
+
+After moving the repo or the finance folder, or when something behaves oddly:
+
+```bash
+npm run doctor
+```
+
+It verifies dependencies, that the three configs parse (including the Windows
+backslash-escaping trap), that `vaultFinanceDir` resolves and has the
+`monthly/`, `accounts/` and `imports/` subfolders, and that nothing containing
+financial data is sitting in a cloud-synced folder or visible to git.
 
 ## Running Tests
 
