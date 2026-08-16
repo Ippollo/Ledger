@@ -74,6 +74,39 @@ test('rows are prototype-less, so spreadsheet text cannot reach Object keys', ()
   assert.equal(rows[0]['constructor'], undefined);
 });
 
+/**
+ * Not every producer writes XLSX the way SheetJS does. Brokerage export tools,
+ * LibreOffice and Google Sheets vary in tag style, string storage and
+ * compression, so the reader is checked against a file using the other
+ * conventions: paired <sheet>/<Relationship> tags, inline strings with no
+ * shared-string table, cells with no r= reference, and a stored (uncompressed)
+ * ZIP entry.
+ */
+test('reads files written with other producers’ conventions', () => {
+  const rows = readWorkbook(join(FIXTURES, 'sample-foreign-writer.xlsx'))['Investment Summary'];
+
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0]['Account Type'], 'TFSA & Friends');
+  assert.equal(rows[0]['Total Equity'], 45230.18);
+});
+
+test('positions cells that carry no r= reference', () => {
+  const rows = readWorkbook(join(FIXTURES, 'sample-foreign-writer.xlsx'))['Investment Summary'];
+
+  assert.deepEqual({ ...rows[1] }, {
+    'Account Type': 'Margin',
+    'Total Equity': -1250.75,
+    Currency: 'CAD',
+  });
+});
+
+test('skips blank rows and joins rich-text runs', () => {
+  const rows = readWorkbook(join(FIXTURES, 'sample-foreign-writer.xlsx'))['Investment Summary'];
+
+  assert.equal(rows[2]['Account Type'], 'RichText');
+  assert.equal(rows.some(r => Object.keys(r).length === 0), false);
+});
+
 test('rejects a non-XLSX file with a clear message', () => {
   assert.throws(
     () => readWorkbook(join(FIXTURES, 'sample-bank-export.csv')),
