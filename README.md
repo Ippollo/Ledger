@@ -64,6 +64,17 @@ Then edit each one:
 3. **Review uncategorized** — The importer flags transactions it couldn't categorize. Add new keywords to `config/categories.json` and re-import.
 4. **View dashboard** — Open `output/dashboard.html` in your browser.
 
+### Version history (optional)
+
+Ledger can commit each import to git, so a bad re-import can be undone with `git restore`. It's off by default. To turn it on:
+
+1. Make your finance folder a git repo: `git init` inside it.
+2. Set `"autoCommit": true` in `config/settings.json`.
+
+From then on, every import and `--balance` update commits the notes it changed in `monthly/` and `accounts/`. Edits elsewhere in the folder are left for you to commit. Pass `--no-commit` to skip it for one run.
+
+The commit stays local; Ledger never pushes. But if your finance folder is inside a repo that something else pushes (a GitHub remote, or the Obsidian Git plugin), your financial notes go wherever that repo goes. `npm run doctor` warns when `autoCommit` is on and the repo has a remote.
+
 ### Other Commands
 
 ```bash

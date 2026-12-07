@@ -1,3 +1,4 @@
 {
-  "vaultFinanceDir": "/path/to/your/obsidian/vault/Finance"
+  "vaultFinanceDir": "/path/to/your/obsidian/vault/Finance",
+  "autoCommit": false
 }

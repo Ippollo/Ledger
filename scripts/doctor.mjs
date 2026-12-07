@@ -151,6 +151,26 @@ if (vaultDir && existsSync(join(vaultDir, '.obsidian', 'sync.json'))) {
   ok('Opened as an Obsidian vault, no Sync config found');
 }
 
+// With autoCommit on, financial notes go into the finance folder's git repo.
+// That is only safe while the repo has nowhere to push them.
+if (vaultDir && settings?.autoCommit === true) {
+  const vaultGit = (...a) => execFileSync('git', ['-C', vaultDir, ...a], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  let top = null;
+  try { top = vaultGit('rev-parse', '--show-toplevel'); } catch { /* not a repo, or no git */ }
+  if (!top) {
+    warn('autoCommit is on, but the finance folder is not a git repo', `Nothing will be committed. Run: git init "${vaultDir}"`);
+  } else {
+    const remotes = vaultGit('remote', '-v').split('\n').filter(Boolean)
+      .map(l => l.split(/\s+/).slice(0, 2).join(' '))
+      .filter((l, i, all) => all.indexOf(l) === i);
+    if (remotes.length > 0) {
+      warn('autoCommit is on and the finance folder\'s git repo has a remote', `Anything that pushes this repo sends your financial notes there.\n      Repo: ${top}\n      ${remotes.join('\n      ')}\n      Remove the remote or set "autoCommit": false.`);
+    } else {
+      ok('autoCommit is on; the finance folder\'s git repo has no remote', top);
+    }
+  }
+}
+
 // Confirm git is not tracking anything holding financial data.
 try {
   const tracked = execFileSync('git', ['ls-files'], { cwd: REPO, encoding: 'utf-8' })

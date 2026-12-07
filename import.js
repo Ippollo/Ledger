@@ -8,6 +8,7 @@
  * --batch    Process all CSVs/XLSX in the vault imports/ folder
  * --cleanup  Move processed files to the Recycle Bin after import
  * --account  Override the auto-detected account name
+ * --no-commit  Skip the automatic git commit in the finance vault
  */
 
 import { resolve, basename, extname, dirname } from 'path';
@@ -26,6 +27,7 @@ import {
   VAULT_FINANCE_DIR,
 } from './lib/writer.js';
 import { generateDashboard } from './lib/dashboard.js';
+import { prepareVaultCommit, commitVault } from './lib/vault-git.js';
 import { join } from 'path';
 import trash from 'trash';
 
@@ -53,6 +55,7 @@ Options:
   --balance             Manually set an account balance (e.g. --balance pc-financial-spending 1250.00)
   --cleanup             Move each file to the Recycle Bin after import (review first)
   --account             Override account name (single file only)
+  --no-commit           Don't auto-commit changed notes to the vault's git repo
 
 Recommended workflow:
   1. node import.js --batch          # import without deleting
@@ -67,6 +70,7 @@ const doCleanup = args.includes('--cleanup');
 const cleanupOnly = args.includes('--cleanup-only');
 const uncategorizedOnly = args.includes('--uncategorized-only');
 const balanceIdx = args.indexOf('--balance');
+const noCommit = args.includes('--no-commit');
 
 // --- Uncategorized-only mode (privacy-safe for AI review) ---
 if (uncategorizedOnly) {
@@ -126,6 +130,7 @@ if (balanceIdx !== -1) {
     process.exit(1);
   }
   const today = new Date().toISOString().split('T')[0];
+  const vaultCommit = noCommit ? null : prepareVaultCommit();
   const updated = updateAccountBalance(accountSlug, amount, today);
   if (updated) {
     console.log(`💰 Updated ${accountSlug}: $${amount.toFixed(2)} (as of ${today})`);
@@ -133,6 +138,7 @@ if (balanceIdx !== -1) {
     console.log('📊 Dashboard regenerated.');
     const snap = snapshotNetWorth();
     console.log(`📸 Net worth snapshot: $${snap.netWorth.toLocaleString('en-CA', { minimumFractionDigits: 2 })}`);
+    commitVault(vaultCommit, `Set ${accountSlug} balance (${today})`);
   } else {
     console.error(`❌ Account not found: ${accountSlug}`);
     process.exit(1);
@@ -225,6 +231,8 @@ function processInvestmentXlsx(filePath) {
 let successCount = 0;
 let errorCount = 0;
 const allOtherDescriptions = new Map(); // account -> Set of descriptions
+const importedNames = [];
+const vaultCommit = noCommit ? null : prepareVaultCommit();
 
 // --- Determine files to process ---
 let filesToProcess = [];
@@ -256,6 +264,7 @@ if (isBatch) {
       console.log(`\n${'─'.repeat(50)}`);
       console.log(`📂 Importing: ${basename(xlsxPath)}\n`);
       processInvestmentXlsx(xlsxPath);
+      importedNames.push(basename(xlsxPath));
       if (doCleanup) {
         await trash(xlsxPath);
         console.log(`🗑️  Recycled: ${basename(xlsxPath)}`);
@@ -377,6 +386,8 @@ for (const csvPath of filesToProcess) {
       }
     }
 
+    importedNames.push(basename(csvPath));
+
     // Cleanup if requested
     if (doCleanup) {
       await trash(csvPath);
@@ -400,6 +411,14 @@ console.log('✅ Dashboard written to: output/dashboard.html');
 // --- Snapshot net worth ---
 const snap = snapshotNetWorth();
 console.log(`📸 Net worth snapshot: $${snap.netWorth.toLocaleString('en-CA', { minimumFractionDigits: 2 })}`);
+
+// --- Commit changed notes to the vault's git repo ---
+if (importedNames.length > 0) {
+  const message = importedNames.length === 1
+    ? `Import ${importedNames[0]}`
+    : `Import ${importedNames.length} files: ${importedNames.join(', ')}`;
+  commitVault(vaultCommit, message);
+}
 
 // --- "Other" review summary ---
 if (allOtherDescriptions.size > 0) {
